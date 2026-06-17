@@ -18,6 +18,7 @@ const errorText = document.getElementById('error-text');
 const retryBtn = document.getElementById('retry-btn');
 const feedContainer = document.getElementById('feed-container');
 const noResults = document.getElementById('no-results');
+const exportCsvBtn = document.getElementById('export-csv-btn');
 
 // Stats Elements
 const statTotal = document.getElementById('stat-total');
@@ -34,6 +35,7 @@ const charCount = document.getElementById('char-count');
 const copyTweetBtn = document.getElementById('copy-tweet-btn');
 const postTweetBtn = document.getElementById('post-tweet-btn');
 const toast = document.getElementById('toast');
+const themeToggle = document.getElementById('theme-toggle');
 
 // Event Listeners
 document.addEventListener('DOMContentLoaded', () => {
@@ -41,6 +43,14 @@ document.addEventListener('DOMContentLoaded', () => {
     
     refreshBtn.addEventListener('click', () => fetchReleaseNotes(true));
     retryBtn.addEventListener('click', () => fetchReleaseNotes(true));
+    exportCsvBtn.addEventListener('click', exportToCSV);
+    
+    themeToggle.addEventListener('click', () => {
+        const currentTheme = document.documentElement.getAttribute('data-theme') || 'dark';
+        const newTheme = currentTheme === 'light' ? 'dark' : 'light';
+        document.documentElement.setAttribute('data-theme', newTheme);
+        localStorage.setItem('theme', newTheme);
+    });
     
     // Search input
     searchInput.addEventListener('input', (e) => {
@@ -312,18 +322,38 @@ function renderFeed() {
             
             <div class="card-actions">
                 <span class="text-muted" style="font-size: 0.75rem;">BigQuery Docs</span>
-                <button class="btn-card-action btn-tweet-action" data-id="${update.id}">
-                    <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor">
-                        <path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z"></path>
-                    </svg>
-                    Tweet This
-                </button>
+                <div class="card-action-buttons">
+                    <button class="btn-card-action btn-copy-action" data-id="${update.id}" title="Copy release note text to clipboard">
+                        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
+                            <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+                        </svg>
+                        Copy
+                    </button>
+                    <button class="btn-card-action btn-tweet-action" data-id="${update.id}">
+                        <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor">
+                            <path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z"></path>
+                        </svg>
+                        Tweet This
+                    </button>
+                </div>
             </div>
         `;
         
         feedContainer.appendChild(card);
     });
     
+    // Add click listeners to copy buttons
+    document.querySelectorAll('.btn-copy-action').forEach(btn => {
+        btn.addEventListener('click', (e) => {
+            const updateId = btn.dataset.id;
+            const update = allUpdates.find(u => u.id === updateId);
+            if (update) {
+                copyUpdateToClipboard(update);
+            }
+        });
+    });
+
     // Add click listeners to tweet buttons
     document.querySelectorAll('.btn-tweet-action').forEach(btn => {
         btn.addEventListener('click', (e) => {
@@ -462,4 +492,57 @@ function showToast(message, isError = false) {
     setTimeout(() => {
         toast.classList.remove('active');
     }, 3000);
+}
+
+function copyUpdateToClipboard(update) {
+    const textToCopy = `BigQuery ${update.type} (${update.date}):\n${update.contentText}\n\nRead more: ${update.link}`;
+    navigator.clipboard.writeText(textToCopy)
+        .then(() => {
+            showToast("Update copied to clipboard!");
+        })
+        .catch(err => {
+            console.error('Could not copy update: ', err);
+            showToast("Failed to copy update text", true);
+        });
+}
+
+function exportToCSV() {
+    if (filteredUpdates.length === 0) {
+        showToast("No updates to export", true);
+        return;
+    }
+    
+    // CSV columns: Date, Type, Content, Link
+    const headers = ["Date", "Type", "Content", "Link"];
+    
+    const escapeCSV = (text) => {
+        if (!text) return '""';
+        return '"' + text.replace(/"/g, '""').replace(/\r?\n|\r/g, ' ').trim() + '"';
+    };
+    
+    const csvRows = [
+        headers.join(','),
+        ...filteredUpdates.map(update => [
+            escapeCSV(update.date),
+            escapeCSV(update.type),
+            escapeCSV(update.contentText),
+            escapeCSV(update.link)
+        ].join(','))
+    ];
+    
+    try {
+        const blob = new Blob([csvRows.join("\n")], { type: 'text/csv;charset=utf-8;' });
+        const url = URL.createObjectURL(blob);
+        
+        const link = document.createElement("a");
+        link.setAttribute("href", url);
+        link.setAttribute("download", `bigquery_releases_${currentCategory}_${new Date().toISOString().split('T')[0]}.csv`);
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        showToast("Exported to CSV successfully!");
+    } catch (err) {
+        console.error('CSV export failed: ', err);
+        showToast("Failed to export CSV", true);
+    }
 }
